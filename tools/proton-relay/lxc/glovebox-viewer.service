@@ -1,0 +1,23 @@
+[Unit]
+Description=Private Glovebox Proton archive viewer
+Wants=network-online.target
+After=network-online.target glovebox-relay.service
+RequiresMountsFor=/srv/glovebox /playback /var/lib/glovebox-relay
+ConditionPathIsMountPoint=/srv/glovebox
+ConditionPathIsMountPoint=/playback
+
+[Service]
+User=glovebox-relay
+Group=glovebox-relay
+Environment=HOME=/var/lib/glovebox-relay
+Environment=PROTON_DRIVE_CREDENTIALS_STORE=pass
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ExecStart=/opt/glovebox/venv/bin/python /opt/glovebox/tools/proton-relay/archive_web.py --host 127.0.0.1 --port 8090 --root /srv/glovebox --remote /my-files/Glovebox --cache /playback --password-file /etc/glovebox/viewer-password
+Restart=on-failure
+RestartSec=60s
+
+[Install]
+WantedBy=multi-user.target

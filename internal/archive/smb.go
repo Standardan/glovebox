@@ -21,6 +21,7 @@ import (
 // SMB archives to an SMB share, using a built-in client rather than a
 // kernel mount, which can hang when Wi-Fi drops mid-copy.
 type SMB struct {
+	vpn      bool
 	Server   string // host or IP
 	Share    string
 	Folder   string // optional folder inside the share
@@ -66,7 +67,21 @@ func (t *SMB) addr() string { return net.JoinHostPort(t.Server, "445") }
 
 // Reachable implements Target.
 func (t *SMB) Reachable(ctx context.Context) error {
-	return dial(ctx, t.addr())
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	conn, err := t.dial(ctx)
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
+
+func (t *SMB) dial(ctx context.Context) (net.Conn, error) {
+	d := net.Dialer{}
+	if t.vpn {
+		d.Control = bindTailscale
+	}
+	return d.DialContext(ctx, "tcp", t.addr())
 }
 
 // Connect implements Target.
@@ -75,14 +90,22 @@ func (t *SMB) Connect(ctx context.Context) (Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &smbSession{sess: sess, share: share, folder: t.Folder, parallel: max(t.Parallel, 1)}, nil
+	s := &smbSession{sess: sess, share: share, folder: t.Folder, parallel: max(t.Parallel, 1)}
+	// A marker directory opts an SMB inbox into backpressure for the relay.
+	if fi, err := share.WithContext(ctx).Stat(s.full(relayMarker)); err == nil && fi.IsDir() {
+		s.relay = true
+	} else if t.vpn {
+		_ = s.Close()
+		return nil, errors.New("VPN relay needs a .glovebox-relay directory in the archive share")
+	}
+	return s, nil
 }
 
 // mount logs in and opens a share.
 func (t *SMB) mount(ctx context.Context, name string) (*smb2.Session, *smb2.Share, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(dialCtx, "tcp", t.addr())
+	conn, err := t.dial(dialCtx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -121,11 +144,21 @@ func (t *SMB) Mirror(ctx context.Context, source, dir string) error {
 }
 
 type smbSession struct {
+	relay    bool
 	sess     *smb2.Session
 	share    *smb2.Share
 	folder   string
 	parallel int
 	dirs     map[string]bool
+}
+
+const relayMarker = ".glovebox-relay"
+
+// Leave room for a verification download, receipts and metadata. Check before
+// creating a partial so the existing retry logic can resume from the Pi.
+func relayFits(available uint64, size int64) bool {
+	const reserve = 2 << 30
+	return size >= 0 && available >= reserve && uint64(size) <= available-reserve
 }
 
 func (s *smbSession) full(remote string) string {
@@ -149,6 +182,16 @@ func (s *smbSession) Upload(ctx context.Context, remote string, r io.ReaderAt, s
 
 func (s *smbSession) UploadVia(ctx context.Context, remote, tmpName string, r io.ReaderAt, size int64) (err error) {
 	share := s.share.WithContext(ctx)
+	if s.relay {
+		space, err := share.Statfs(s.full(relayMarker))
+		if err != nil {
+			return fmt.Errorf("checking relay capacity: %w", err)
+		}
+		// go-smb2 reports bytes per sector and sectors per allocation unit.
+		if !relayFits(space.AvailableBlockCount()*space.FragmentSize()*space.BlockSize(), size) {
+			return errors.New("relay staging area low on space, waiting for uploads to drain")
+		}
+	}
 	full := s.full(remote)
 	if dir := path.Dir(full); dir != "." && !s.dirs[dir] {
 		if err := share.MkdirAll(dir, 0o755); err != nil {

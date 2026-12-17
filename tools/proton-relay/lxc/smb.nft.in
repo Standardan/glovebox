@@ -1,0 +1,12 @@
+# Replace only this service's own table, in one nftables transaction.
+add table inet glovebox_smb
+delete table inet glovebox_smb
+table inet glovebox_smb {
+    chain guard {
+        type filter hook input priority -10; policy accept;
+        tcp dport 445 iifname != "tailscale0" drop
+        tcp dport 445 meta nfproto ipv6 drop
+        tcp dport 445 ip saddr != @PI@ drop
+        tcp dport 445 ip daddr != @SERVER@ drop
+    }
+}

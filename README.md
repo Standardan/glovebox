@@ -4,6 +4,22 @@
 
 <h1 align="center">Glovebox</h1>
 
+## Private relay edition
+
+This fork adds a password-protected Pi hotspot, a phone Wi-Fi manager, a VPN-only SMB option, and a private website for footage archived to Proton Drive. Tap a recorded route to seek the synchronized cameras. Street names and roads come from OpenStreetMap after you grant permission.
+
+**[Install this fork](docs/private-relay.md)** · [Proxmox container](tools/proton-relay/lxc/README.md) · [Other Linux NAS](tools/proton-relay/README.md) · [Drive map](docs/drive-map.md) · [Print a hotspot label](docs/phone-label.html)
+
+<p align="center">
+  <img src="docs/screenshots/phone-wifi.png" width="30%" alt="Private Wi-Fi manager">
+  <img src="docs/screenshots/archive-library.png" width="30%" alt="Archive library organized by date">
+  <img src="docs/screenshots/archive-map.png" width="30%" alt="Street map and sample playback">
+</p>
+
+Sample data. Map © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Test on disposable footage before relying on the relay. The upstream downloads below do not include these changes.
+
+## Original Glovebox project
+
 <p align="center">
   <b>Automatic TeslaCam &amp; Sentry Mode backups to your own NAS — from a tiny board in your glovebox.</b><br>
   No cloud required. No subscription. Your footage stays on your home network unless you choose a cloud drive.

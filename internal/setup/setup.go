@@ -125,6 +125,15 @@ func (s *Setup) Get() (Settings, error) {
 		return Settings{}, err
 	}
 	a := cfg.Archive
+	if peer, locked := os.LookupEnv("GLOVEBOX_TAILSCALE_IP"); locked {
+		if !a.Enabled && a.SMB.Server == "" {
+			a.Type, a.SMB.Server, a.SMB.Share = config.TypeSMB, peer, "Glovebox"
+			a.Recent, a.RecentAtHome = true, true
+		}
+		if a.SMB.Version == "2.1" || a.SMB.Version == "2.0.2" {
+			a.SMB.Version = "3.1.1"
+		}
+	}
 	out := Settings{Archive: Archive{
 		Enabled: a.Enabled, Type: a.Type, CheckAddress: a.CheckAddress, Recent: a.Recent, RecentAtHome: a.RecentAtHome,
 		SMB: SMB{Server: a.SMB.Server, Share: a.SMB.Share, Folder: a.SMB.Folder, Version: a.SMB.Version},

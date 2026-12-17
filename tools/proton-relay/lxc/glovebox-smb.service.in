@@ -1,0 +1,20 @@
+[Unit]
+Description=Glovebox encrypted inbox over Tailscale
+Requires=tailscaled.service
+After=tailscaled.service network-online.target
+RequiresMountsFor=/srv/glovebox
+ConditionPathIsMountPoint=/srv/glovebox
+Conflicts=smbd.service nmbd.service samba-ad-dc.service
+
+[Service]
+Type=simple
+RuntimeDirectory=samba
+ExecStartPre=/usr/bin/python3 /opt/glovebox/check-tailnet.py @PI@ @SERVER@
+ExecStartPre=/usr/sbin/nft -f /etc/glovebox/smb.nft
+ExecStartPre=/usr/bin/testparm -s /etc/glovebox/smb.conf
+ExecStart=/usr/sbin/smbd --foreground --no-process-group --configfile=/etc/glovebox/smb.conf
+Restart=on-failure
+RestartSec=30s
+
+[Install]
+WantedBy=multi-user.target

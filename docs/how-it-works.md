@@ -30,6 +30,8 @@ The boot partition's `glovebox.toml` is optional, for setting up without the wiz
 
 ## Setup network and first-run wizard
 
+The [private relay option](private-relay.md) keeps a WPA2 hotspot available after setup. The following describes the default behavior without this option.
+
 Until the Pi has joined Wi-Fi once (a fresh card without `wifi_ssid`, or a mistyped password), Glovebox offers its own open network, **Glovebox-XXXX** (the end of the Pi's Wi-Fi address), after giving Wi-Fi two minutes to come up. It's a second interface, `ap0`, next to the Wi-Fi client `wlan0`, run by NetworkManager with the Pi at `192.168.66.1` handing out addresses. Its DNS answers every name with the Pi, and Glovebox serves the web app on port 80 there, so phones open it as the network's sign-in page.
 
 - The first visit to the web app, on that network or at home, starts the wizard: Wi-Fi (networks in range, password, country), where backups go (with the connection test), extra drives, and the car's VIN and pairing. It can be run again any time with **Guided setup** on the Settings page, as a walk-through for changing settings: what's set up already (Wi-Fi, backups, extra drives, pairing) is shown folded, with a button to change just that part. On home Wi-Fi it never involves the setup network.

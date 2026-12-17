@@ -1,0 +1,16 @@
+[Unit]
+Description=Forward Glovebox NAS inbox to Proton Drive
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/srv/glovebox /var/lib/glovebox-relay
+
+[Service]
+Type=oneshot
+User=glovebox-relay
+Group=glovebox-relay
+Environment=HOME=/var/lib/glovebox-relay
+Environment=PROTON_DRIVE_CREDENTIALS_STORE=pass
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ExecStart=/usr/bin/python3 /opt/glovebox-relay/relay.py --root /srv/glovebox --remote /my-files/Glovebox --apply

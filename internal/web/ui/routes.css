@@ -1,0 +1,109 @@
+/* Keep the film and its scrubber visible when exploring a drive. */
+.cinema-viewer.route-open {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) clamp(310px, 35vw, 640px);
+}
+.route-open .viewer-stage, .route-open .viewer-rail { min-width: 0; grid-column: 1; }
+.route-open .viewer-time { max-width: calc(100% - 285px); }
+.route-open .viewer-hud { top: 62px; }
+/* Switching between overlay and docked controls changes positioning
+   instantly. Transitioning only their transform would slide them offscreen. */
+.route-open .controls, #viewer-route, #route-streets { transition: none; }
+#viewer-route[aria-expanded=true], #route-panel .route-tools button[aria-pressed=true] {
+  color: #10213b;
+  background: #9edfff;
+}
+#route-panel:not([hidden]) {
+  display: grid;
+  grid-area: 1 / 2 / 3 / 3;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  color: #f3f7fd;
+  background: #111a27;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+  min-height: 0;
+}
+.route-tools, .route-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  font-size: 13px;
+}
+.route-tools strong { margin-right: auto; padding-left: 4px; }
+#route-panel .route-tools button, #route-panel .route-foot select {
+  min-width: 40px;
+  min-height: 40px;
+  height: 40px;
+  padding: 4px 8px;
+  color: #eff5ff;
+  background: #202f43;
+  border: 1px solid #ffffff26;
+  border-radius: 9px;
+  font: inherit;
+  cursor: pointer;
+}
+#route-panel .route-tools button:hover { border-color: #9edfff; }
+.route-tools button:disabled { opacity: .45; cursor: default; }
+#route-panel #route-in, #route-panel #route-out { font-size: 21px; }
+#route-streets[aria-pressed=true]::before { content: '✓'; }
+.route-foot { color: #c3cfdf; justify-content: space-between; min-height: 46px; padding: 4px 12px; }
+#route-map {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(circle, #ffffff24 1px, transparent 1.5px) center / 20px 20px, #182536;
+}
+#route-layer, #route-track, #route-tiles { position: absolute; inset: 0; width: 100%; height: 100%; }
+#route-track { cursor: crosshair; touch-action: none; }
+#route-track:active { cursor: grabbing; }
+#route-track:focus-visible { outline: 2px solid #aadcff; outline-offset: -2px; }
+#route-layer:has(#route-track:focus-visible)::after {
+  content: '+';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: white;
+  text-shadow: 0 0 3px black;
+  font-size: 30px;
+  pointer-events: none;
+}
+#route-marker {
+  position: absolute;
+  left: -8px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  background: #0877d1;
+  border: 3px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px #0877d14d, 0 2px 6px #0009;
+  pointer-events: none;
+}
+#route-tiles img { position: absolute; width: 256px; height: 256px; max-width: none; }
+#route-credit { position: absolute; bottom: 0; right: 0; background: #fff; color: #153152; font-size: 12px; padding: 4px; }
+@media (max-width: 1050px) {
+  .route-open .controls { flex-wrap: wrap; }
+  .route-open .scrub-wrap { order: 10; flex-basis: 100%; }
+  .route-open .skip-btn { display: none; }
+}
+@media (max-width: 930px) {
+  .viewer-stage .viewer-time { max-width: calc(100% - 252px); }
+  .viewer-stage .viewer-hud { top: 60px; }
+  .route-open .viewer-rail, .route-open .viewer-hud { display: none; }
+}
+@media (max-width: 740px) and (orientation: portrait), (max-width: 610px) {
+  .cinema-viewer.route-open { display: flex; }
+  #route-panel { flex: 0 0 43%; }
+  .route-open .viewer-stage { display: flex; flex-direction: column; }
+  .route-open .viewer-stage .cams { flex: 1; min-height: 0; }
+  .route-open .viewer-stage .controls {
+    position: static;
+    transform: none;
+    flex: none;
+    width: 100%;
+    border-radius: 0;
+  }
+}
+@media (max-width: 860px) and (max-height: 520px) {
+  .route-open .viewer-time, .route-open .controls .clock { display: none; }
+}

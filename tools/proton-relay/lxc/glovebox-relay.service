@@ -1,0 +1,23 @@
+[Unit]
+Description=Verify and forward Glovebox recordings to Proton Drive
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/srv/glovebox /var/lib/glovebox-relay
+ConditionPathIsMountPoint=/srv/glovebox
+
+[Service]
+User=glovebox-relay
+Group=glovebox-relay
+SupplementaryGroups=glovebox-inbox
+Environment=HOME=/var/lib/glovebox-relay
+Environment=PROTON_DRIVE_CREDENTIALS_STORE=pass
+EnvironmentFile=-/etc/glovebox/retention
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ExecStart=/usr/bin/python3 /opt/glovebox/tools/proton-relay/relay.py --root /srv/glovebox --remote /my-files/Glovebox --apply --watch-seconds 60 --reserve-mib 512 --max-pending-gb 4 $RETENTION
+Restart=on-failure
+RestartSec=60s
+
+[Install]
+WantedBy=multi-user.target

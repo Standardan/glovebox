@@ -17,10 +17,44 @@ type WiFi interface {
 }
 
 func (s *Server) wifiRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/wifi/saved", s.needWiFi(s.handleProfiles))
+	mux.HandleFunc("POST /api/wifi/saved", s.needWiFi(s.handleProfiles))
 	mux.HandleFunc("GET /api/wifi", s.needWiFi(s.handleWiFi))
 	mux.HandleFunc("GET /api/wifi/networks", s.needWiFi(s.handleNetworks))
 	mux.HandleFunc("POST /api/wifi/join", s.needWiFi(s.handleJoin))
 	mux.HandleFunc("POST /api/setup/finish", s.needWiFi(s.handleFinishSetup))
+}
+
+type networkManager interface {
+	PhoneEnabled() bool
+	Saved() ([]wifi.Profile, error)
+	Change(context.Context, wifi.Change) wifi.JoinResult
+}
+
+func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	m, ok := s.WiFi.(networkManager)
+	if !ok || !m.PhoneEnabled() {
+		http.Error(w, "Enable private phone access with glovebox-phone.txt first.", http.StatusForbidden)
+		return
+	}
+	if r.Method == http.MethodGet {
+		saved, err := m.Saved()
+		if err != nil {
+			userError(w, err)
+			return
+		}
+		writeJSON(w, saved)
+		return
+	}
+	var change wifi.Change
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&change); err != nil {
+		http.Error(w, "Invalid network settings.", http.StatusBadRequest)
+		return
+	}
+	// Changing radio channel can briefly disconnect the phone. The manager
+	// bounds the operation and keeps its result available via /api/wifi.
+	writeJSON(w, m.Change(context.WithoutCancel(r.Context()), change))
 }
 
 // needWiFi also refuses changes that don't come as JSON.

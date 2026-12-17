@@ -3,6 +3,7 @@
 // ---------- helpers ----------
 
 const $ = (sel, root = document) => root.querySelector(sel);
+const archiveOnly = document.documentElement.hasAttribute('data-archive');
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -661,6 +662,92 @@ async function showRecent() {
   page('recent', 'Recent', ...nodes);
 }
 
+// ---------- read-only archive ----------
+
+// Listing a cloud library should cost only metadata requests. In particular
+// do not attach video elements or automatically fetch event thumbnails here.
+function archiveRows(kind, entries) {
+  if (kind === 'recent') return drives(entries).map(d => ({
+    kind, title: driveRange(d), href: driveHref(d), start: d.clips[0].start,
+    minutes: d.clips.length, encrypted: d.encrypted,
+    cameras: new Set(d.clips.flatMap(clip => Object.keys(clip.cameras))).size,
+  }));
+  return entries.map(ev => ({
+    kind, title: fmtTime(carTime(ev.time)), start: ev.time,
+    href: eventHref(ev), minutes: ev.clips, cameras: ev.cameras?.length,
+    encrypted: ev.encrypted, detail: [reasonText(ev.info?.reason), ev.info?.city].filter(Boolean).join(' · '),
+  }));
+}
+
+function archiveRow(row) {
+  const type = KIND[row.kind] || { name: 'Drive', icon: 'film' };
+  const counts = [row.minutes + ' min', row.cameras && row.cameras + (row.cameras === 1 ? ' camera' : ' cameras')];
+  return el('a', { href: row.href, class: 'archive-row ' + row.kind },
+    el('span', { class: 'archive-glyph' }, icon(type.icon)),
+    el('span', { class: 'archive-title' }, el('strong', {}, row.title),
+      el('span', {}, [type.name, row.detail, row.encrypted && 'Encrypted'].filter(Boolean).join(' · '))),
+    el('span', { class: 'archive-meta' }, counts.filter(Boolean).join(' · ')),
+    icon(row.encrypted ? 'lock' : 'play'));
+}
+
+let archiveLoad = 0;
+const archiveDates = new Map();
+async function showArchive(kind) {
+  const load = ++archiveLoad;
+  const heading = { overview: 'Library', recent: 'Drives', sentry: 'Sentry', saved: 'Saved' };
+  const kinds = kind === 'overview' ? ['recent', 'sentry', 'saved'] : [kind];
+  const date = el('select', { 'aria-label': 'Filter recordings by day', disabled: true },
+    el('option', { value: '' }, 'All days'));
+  const count = el('span', { role: 'status' }, 'Reading archive…');
+  const list = el('div', { class: 'archive-list' });
+  page(kind, heading[kind], el('div', { class: 'archive-tools' }, count, date), list);
+  const results = await Promise.allSettled(kinds.map(async k => {
+    const data = await api(k === 'recent' ? '/api/recent' : '/api/events?kind=' + k);
+    return archiveRows(k, data || []);
+  }));
+  if (current !== kind || archiveLoad !== load) return;
+  const failed = kinds.filter((_, i) => results[i].status === 'rejected');
+  const rows = results.flatMap(result => result.value || []).sort((a, b) => b.start.localeCompare(a.start));
+  const days = new Map();
+  for (const row of rows) {
+    const day = row.start.slice(0, 10);
+    if (!days.has(day)) {
+      const label = carTime(row.start).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+      days.set(day, label);
+      date.append(el('option', { value: day }, label));
+    }
+  }
+  if (days.has(archiveDates.get(kind))) date.value = archiveDates.get(kind);
+  date.disabled = !days.size;
+  function render() {
+    archiveDates.set(kind, date.value);
+    list.replaceChildren();
+    if (failed.length) list.append(el('p', { role: 'alert', class: 'archive-error' },
+      'Could not load ' + failed.map(k => heading[k]).join(', ') + '. ', el('button', { type: 'button', onclick: route }, 'Try again')));
+    const selected = date.value ? rows.filter(row => row.start.startsWith(date.value)) : rows;
+    count.textContent = selected.length + (selected.length === 1 ? ' recording' : ' recordings');
+    if (!rows.length && !failed.length) {
+      list.append(empty('cloud', 'No recordings here yet', 'Refresh after the next upload to Proton Drive.'));
+    }
+    let shown = 0, lastDay;
+    function more() {
+      for (const row of selected.slice(shown, shown + 50)) {
+        const day = row.start.slice(0, 10);
+        if (day !== lastDay) list.append(el('h3', { class: 'day' }, days.get(day)));
+        list.append(archiveRow(row));
+        lastDay = day;
+        shown++;
+      }
+      if (shown < selected.length) list.append(el('button', {
+        type: 'button', class: 'archive-more', onclick(e) { e.currentTarget.remove(); more(); },
+      }, 'Show more recordings'));
+    }
+    more();
+  }
+  date.onchange = render;
+  render();
+}
+
 // ---------- encrypted ----------
 
 function encryptedNotice(zipURL, bytes) {
@@ -694,7 +781,9 @@ function showLocked(name, title, sub, clips, backTo, zipURL) {
     el('div', { class: 'player-head' },
       el('a', { class: 'icon-btn', href: backTo, title: 'Back' }, icon('back')),
       el('div', {}, el('h2', {}, sub, ' ', el('span', { class: 'badge' }, icon('lock'), 'Encrypted')))),
-    encryptedNotice(zipURL, clipBytes(clips)),
+    archiveOnly ? el('p', { class: 'muted' }, 'Download individual camera files below to open them in ',
+      el('a', { href: 'https://dashcam.tesla.com', target: '_blank', rel: 'noopener' }, 'Tesla’s viewer'), '.') :
+      encryptedNotice(zipURL, clipBytes(clips)),
     el('div', { class: 'section-head' }, el('h2', {}, 'Files'), el('span', { class: 'muted' }, `${clips.length} min`)),
     minuteRows(clips));
 }
@@ -725,7 +814,7 @@ const player = {
     $('#back').href = backTo;
     $('#player-title').textContent = title;
     $('#player-sub').replaceChildren(...sub);
-    this.zipURL = zipURL;
+    this.zipURL = archiveOnly ? null : zipURL;
     this.speedUnit = 'mph';
     try { this.speedUnit = localStorage.getItem('glovebox-speed-unit') === 'kmh' ? 'kmh' : 'mph'; } catch { /* Optional preference. */ }
     // Low bandwidth plays every camera's keyframes only: all six come to
@@ -733,6 +822,7 @@ const player = {
     // the full clips.
     this.lowBandwidth = false;
     try { this.lowBandwidth = localStorage.getItem('glovebox-low-bandwidth') === '1'; } catch { /* Optional preference. */ }
+    if (archiveOnly) this.lowBandwidth = false;
 
     const set = new Set();
     for (const c of clips) for (const cam of Object.keys(c.cameras)) set.add(cam);
@@ -810,6 +900,7 @@ const player = {
     viewerEl?.addEventListener('pointerdown', wake);
     viewerEl?.addEventListener('touchstart', wake, { passive: true });
     const quality = $('#quality');
+    quality.hidden = archiveOnly;
     quality.value = this.lowBandwidth ? 'low' : 'full';
     quality.addEventListener('change', () => this.setLowBandwidth(quality.value === 'low'));
     $('#speed').value = String(this.speed);
@@ -919,6 +1010,7 @@ const player = {
       if (this.scrubTipRaf != null) { cancelAnimationFrame(this.scrubTipRaf); this.scrubTipRaf = null; }
       if (!this.scrubbing) scrubTip?.classList.remove('show');
     });
+    this.routeMap = window.GloveboxRoutes.mount(view, this, telemetryURL, archiveOnly);
     this.load(start, false);
   },
 
@@ -1042,9 +1134,9 @@ const player = {
       this.drawThumbnails(true);
     }
     clearTimeout(this.chromeTimer);
-    if (!this.playing || this.scrubbing || !$('#viewer-details')?.hidden) return;
+    if (!this.playing || this.scrubbing || !$('#viewer-details')?.hidden || !$('#route-panel')?.hidden) return;
     this.chromeTimer = setTimeout(() => {
-      if (!this.playing || this.scrubbing || !$('#viewer-details')?.hidden) return;
+      if (!this.playing || this.scrubbing || !$('#viewer-details')?.hidden || !$('#route-panel')?.hidden) return;
       if ($('.cinema-viewer .controls:hover, .cinema-viewer .viewer-rail:hover, .cinema-viewer .viewer-actions:hover')) {
         this.bumpChrome();
         return;
@@ -1094,6 +1186,8 @@ const player = {
   },
 
   stop() {
+    this.routeMap?.destroy();
+    this.routeMap = null;
     this.cancelSeekBarrier();
     this.clearPrepareTimers();
     this.stopFrameUpdates();
@@ -1328,6 +1422,7 @@ const player = {
         $('#viewer-time').dateTime = date.toISOString();
       }
       this.renderTelemetry(offset);
+      this.routeMap?.update(this.i, offset);
       this.drawThumbnails();
     }
   },
@@ -1441,7 +1536,10 @@ const player = {
       this.telemetryState = 'Reading recorded telemetry…';
       this.renderTelemetry(this.master?.currentTime || 0);
     }, 1000);
-    for (const camera of ['front', ...this.cams.filter(c => c !== 'front')]) {
+    const candidates = ['front', ...this.cams.filter(c => c !== 'front')].filter(c => clip.cameras[c]);
+    // Each archive scan can require a full cloud download. Read one
+    // representative camera rather than trying six for a parked clip.
+    for (const camera of archiveOnly ? candidates.slice(0, 1) : candidates) {
       const file = clip.cameras[camera];
       if (!file) continue;
       const url = telemetryURL(file);
@@ -1592,6 +1690,7 @@ document.addEventListener('keydown', (e) => {
   if (!player.clips.length || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, select, textarea, button, a, [contenteditable=true]')) return;
   if (e.key === 'Escape' && !document.fullscreenElement) {
     if (!$('#viewer-details').hidden) { $('#viewer-details').hidden = true; $('#viewer-info').setAttribute('aria-expanded', 'false'); }
+    else if (!$('#route-panel').hidden) $('#viewer-route').click();
     else location.hash = $('#back').getAttribute('href');
     return;
   }
@@ -1607,6 +1706,7 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'f') { e.preventDefault(); $('#viewer-fullscreen')?.click(); }
   else if (key === 'i') { e.preventDefault(); player.bumpChrome(); $('#viewer-info')?.click(); }
   else if (key === 'h') { e.preventDefault(); $('#viewer-hud-toggle')?.click(); }
+  else if (key === 'm') { e.preventDefault(); $('#viewer-route')?.click(); }
   else if (key === 'u') { e.preventDefault(); $('#hud-unit')?.click(); }
   else if (e.key >= '1' && e.key <= '6') {
     const cam = player.cams[Number(e.key) - 1];
@@ -1671,7 +1771,7 @@ async function showDrive(start, encrypted) {
   if (current !== name) return;
   const d = drives(all).find((x) => x.encrypted === encrypted && x.clips.some((c) => c.start === start));
   if (!d) {
-    page(name, 'Recent', empty('film', 'That drive is gone', 'It was cleared to make room.'));
+    page(name, 'Recent', empty('film', 'That drive is gone', archiveOnly ? 'Return to Drives to refresh the archive.' : 'It was cleared to make room.'));
     return;
   }
   const title = `${fmtDay(d.first)}, ${driveRange(d)}`;
@@ -2361,6 +2461,7 @@ function showSetup(initialTab = 'backups') {
   });
   page('settings', 'Settings', el('div', { class: 'setup-page settings-page' },
     el('div', { class: 'settings-top' }, tabs, el('a', { class: 'btn', href: '#/welcome' }, 'Guided setup')),
+    location.hostname === '192.168.66.1' && el('a', { class: 'btn', href: '/wifi/' }, 'Manage Wi-Fi networks'),
     ...Object.values(panels), save));
   select(selected);
   window.GloveboxSetup.mount(panels.backups, {
@@ -2572,6 +2673,11 @@ async function firstRun() {
 function route() {
   const [, view, a, b, c] = location.hash.split('/').map(decodeURIComponent);
   lockedBox = null;
+  if (archiveOnly) {
+    if (view === 'event' && (a === 'sentry' || a === 'saved') && b) return showEvent(a, b, c === 'enc');
+    if (view === 'drive' && a) return showDrive(a, b === 'enc');
+    return showArchive(['sentry', 'saved', 'recent'].includes(view) ? view : 'overview');
+  }
   // While the encrypted drive is locked there's no footage to show; the
   // Car and Settings pages still work.
   if (driveLocked() && !['car', 'settings', 'setup', 'welcome'].includes(view)) return showLockedDrive();
@@ -2586,16 +2692,25 @@ function route() {
 }
 
 window.addEventListener('hashchange', route);
-// the encryption status first, so a locked drive shows at once
-api('/api/encryption').then((e) => { status.encryption = e; }).catch(() => {})
-  .then(firstRun).then((moved) => { if (!moved) route(); });
-refreshStatus(true);
-setInterval(() => refreshStatus(false), 10000);
-// Ask the existing cached release checker even if Settings is never opened.
-checkForUpdates();
-setInterval(checkForUpdates, 60 * 60 * 1000);
-window.addEventListener('online', () => { refreshStatus(true); checkForUpdates(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshStatus(true); checkForUpdates(); } });
+if (archiveOnly) {
+  for (const nav of ['car', 'settings']) $('#nav [data-nav=' + nav + ']').remove();
+  $('#nav [data-nav=overview] span').textContent = 'Library';
+  $('#nav [data-nav=recent] span').textContent = 'Drives';
+  $('#foot').append(icon('cloud'), ' Proton Drive');
+  $('#chips').append(el('button', { type: 'button', class: 'btn', onclick: route }, icon('refresh'), 'Refresh'));
+  route();
+} else {
+  // the encryption status first, so a locked drive shows at once
+  api('/api/encryption').then((e) => { status.encryption = e; }).catch(() => {})
+    .then(firstRun).then((moved) => { if (!moved) route(); });
+  refreshStatus(true);
+  setInterval(() => refreshStatus(false), 10000);
+  // Ask the existing cached release checker even if Settings is never opened.
+  checkForUpdates();
+  setInterval(checkForUpdates, 60 * 60 * 1000);
+  window.addEventListener('online', () => { refreshStatus(true); checkForUpdates(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshStatus(true); checkForUpdates(); } });
+}
 
 // An open tip closes when anything else is tapped, and when the page scrolls.
 document.addEventListener('click', (e) => {

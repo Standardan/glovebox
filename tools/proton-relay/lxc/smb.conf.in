@@ -1,0 +1,30 @@
+[global]
+    server role = standalone server
+    security = user
+    interfaces = @SERVER@/32
+    bind interfaces only = yes
+    smb ports = 445
+    disable netbios = yes
+    server min protocol = SMB3_00
+    server smb encrypt = required
+    server signing = mandatory
+    hosts allow = @PI@
+    hosts deny = ALL
+    map to guest = Never
+    load printers = no
+    disable spoolss = yes
+    usershare max shares = 0
+
+[Glovebox]
+    path = /srv/glovebox/inbox
+    valid users = glovebox-pi
+    force group = glovebox-inbox
+    guest ok = no
+    browseable = no
+    read only = no
+    follow symlinks = no
+    wide links = no
+    create mask = 0660
+    force create mode = 0660
+    directory mask = 0770
+    force directory mode = 0770

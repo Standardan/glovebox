@@ -439,7 +439,7 @@
   function wifiStep(wifi, refresh) {
     return (num) => {
       const out = h('div');
-      const where = (w) => h('p', {},
+      const where = (w) => w.phone_access ? h('p', {}, 'Stay on the private hotspot for settings at http://192.168.66.1.') : h('p', {},
         `Glovebox is on ${w.ssid}. Open `, h('a', { href: `http://${w.hostname}.local:8080` }, `http://${w.hostname}.local:8080`),
         w.address ? [' or ', h('a', { href: `http://${w.address}:8080` }, `http://${w.address}:8080`)] : null,
         ' from any device on that network.');
@@ -531,8 +531,9 @@
       const out = h('div');
       const btn = h('button', { type: 'button', class: 'btn-primary' }, 'Finish setup');
       btn.addEventListener('click', () => busy(btn, out, 'Finishing…', async () => {
-        await request('POST', '/api/setup/finish', {});
+        const finalState = await request('POST', '/api/setup/finish', {});
         if (onFinish) setTimeout(onFinish, 1200);
+        if (finalState?.phone_access) return 'Done. Manage networks at http://192.168.66.1/wifi/.';
         return 'Done. Switch back to your home Wi-Fi if you used Glovebox\'s.';
       }));
       return doneStep(num, false, 'Done', 'Change any of this in Settings.', h('div', { class: 'row' }, btn), out);
@@ -620,7 +621,7 @@
 
     function renderWifiStep() {
       const w = wifiState;
-      const where = h('p', {},
+      const where = w.phone_access ? h('p', {}, 'For settings, stay on the private Glovebox network or rejoin it at http://192.168.66.1.') : h('p', {},
         `Glovebox is connected to ${w.ssid}. Open `,
         h('a', { href: `http://${w.hostname}.local:8080` }, `http://${w.hostname}.local:8080`),
         w.address ? [' or ', h('a', { href: `http://${w.address}:8080` }, `http://${w.address}:8080`)] : null,
@@ -636,7 +637,7 @@
       }
       if (!wifiScanned) scanWifi();
       return [
-        h('p', { class: 'wiz-intro' }, w.access_point
+        h('p', { class: 'wiz-intro' }, w.phone_access ? 'Choose a network now or add one later in Wi-Fi settings.' : w.access_point
           ? ['Pick your home Wi-Fi network for automatic backups. ', tip(`Once connected, carry on here or open http://${w.hostname}.local:8080 from home Wi-Fi.`)]
           : 'Pick your home Wi-Fi network for automatic backups.'),
         h('div', { class: 'fields' },
@@ -721,7 +722,7 @@
       }
       await request('POST', '/api/setup/finish', {});
       if (opts.onFinish) setTimeout(opts.onFinish, 1200);
-      return 'All set. Switch back to your home Wi-Fi if you used Glovebox\'s setup network.';
+      return wifiState?.phone_access ? 'All set. Use http://192.168.66.1/wifi/ on the private Glovebox network to manage Wi-Fi.' : 'All set. Switch back to your home Wi-Fi if you used Glovebox\'s setup network.';
     }));
 
     function renderFinishStep() {

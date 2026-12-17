@@ -50,6 +50,11 @@ func (s *Server) handleTelemetry(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "telemetry could not be read from this recording", http.StatusUnprocessableEntity)
 		return
 	}
+	if r.URL.Query().Get("route") == "1" {
+		w.Header().Set("Cache-Control", "private, no-store")
+		writeJSON(w, telemetry.RouteSamples(result.Samples))
+		return
+	}
 	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
 	writeJSON(w, result)
 }

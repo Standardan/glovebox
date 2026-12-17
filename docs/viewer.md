@@ -4,7 +4,7 @@
 
 Opening an unencrypted event or drive enters the cinema viewer. Use the thumbnail rail to select Front, Rear, Left/Right repeaters, Left/Right pillars or Grid. Thumbnails reuse the existing decoded video frames; they do not open duplicate video streams. Camera playback and minute selection continue to use the existing synchronized player.
 
-The top controls toggle the telemetry HUD, open clip details, enter/exit fullscreen where supported, download the selected camera's current minute, and close the viewer. Close restores the normal desktop/sidebar or mobile bottom navigation. In Grid mode, the playback bar docks cleanly below the 6-camera grid so it never covers footage.
+The top controls open the [drive route](drive-map.md), toggle the telemetry HUD, open clip details, enter/exit fullscreen where supported, download the selected camera's current minute, and close the viewer. Close restores the normal desktop/sidebar or mobile bottom navigation. In Grid mode, the playback bar docks cleanly below the 6-camera grid so it never covers footage.
 
 Keyboard shortcuts: `Space` / `k` play/pause, `←` / `→` seek ±5s (`Shift` for ±30s), `j` / `l` seek ±10s, `[` / `]` previous/next minute, `g` toggle Grid, `1`–`6` select camera, `h` toggle HUD, `i` clip details, `f` fullscreen, `u` speed units, and `Esc` close details or viewer.
 
@@ -20,7 +20,7 @@ The server builds these copies as they're read (`/media/...?keyframes=1`): a new
 
 The HUD displays gear, speed, steering-wheel angle, accelerator pedal percentage, brake state, left/right turn signals and the recorded assistance mode (Manual, FSD, Autosteer or TACC). Click the speed unit to switch MPH / km/h; the browser remembers the choice when storage is available. The accelerator is the recorded pedal position, not motor power or the vehicle controller's torque request. In an FSD recording the physical accelerator can remain at zero while the car moves.
 
-The details panel adds GPS latitude/longitude, heading, three acceleration axes, frame sequence and schema version. No external map or telemetry service is loaded. Values are local to the recording; they are not live vehicle data. Missing metadata or a gap longer than one second is shown as unavailable, never fabricated as P, zero speed, or a released brake.
+The details panel adds GPS latitude/longitude, heading, three acceleration axes, frame sequence and schema version. The route uses local data by default. Loading street tiles from OpenStreetMap requires explicit consent. The HUD shows recorded vehicle data. Missing metadata or a gap longer than one second is shown as unavailable, never fabricated as P, zero speed, or a released brake.
 
 ## Source and timing
 

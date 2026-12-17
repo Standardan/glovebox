@@ -9,6 +9,7 @@
   <title>Glovebox</title>
   <link rel="icon" type="image/svg+xml" href="logo.svg">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="routes.css">
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -80,6 +81,7 @@
           <span id="hud-status" class="hud-status">Reading recorded telemetry…</span>
         </div>
         <div class="viewer-actions">
+          <button id="viewer-route" type="button" class="icon-btn" aria-label="Drive route" aria-controls="route-panel" aria-expanded="false" title="Drive route (m)"><svg><use href="#i-pin"/></svg></button>
           <button id="viewer-hud-toggle" type="button" class="icon-btn" aria-label="Toggle telemetry HUD" aria-pressed="true" title="Toggle telemetry HUD (h)"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/></svg></button>
           <button id="viewer-info" type="button" class="icon-btn" aria-label="Clip details and telemetry" aria-controls="viewer-details" aria-expanded="false" title="Clip details and telemetry (i)"><svg><use href="#i-gear"/></svg></button>
           <button id="viewer-fullscreen" type="button" class="icon-btn" aria-label="Enter fullscreen" title="Enter fullscreen (f)"><svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/></svg></button>
@@ -109,6 +111,27 @@
         </div>
       </div>
       <div id="camera-rail" class="viewer-rail" role="toolbar" aria-label="Camera views"></div>
+      <aside id="route-panel" aria-label="Recorded drive route" hidden>
+        <div class="route-tools">
+          <strong>Drive route</strong>
+          <button type="button" id="route-streets" aria-pressed="false" aria-label="Streets" disabled>Streets</button>
+          <button type="button" id="route-fit" aria-label="Fit whole route" disabled>Fit</button>
+          <button type="button" id="route-out" aria-label="Zoom out" disabled>−</button>
+          <button type="button" id="route-in" aria-label="Zoom in" disabled>+</button>
+        </div>
+        <div id="route-map">
+          <div id="route-layer">
+            <div id="route-tiles"></div>
+            <canvas id="route-track" tabindex="0" aria-label="Recorded positions. Drag to pan or tap the line to seek. Use the arrow keys to pan and Enter to seek at the center."></canvas>
+            <span id="route-marker" hidden></span>
+          </div>
+          <a id="route-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
+        </div>
+        <div class="route-foot">
+          <span id="route-status" role="status"></span>
+          <select id="route-visits" aria-label="Passes near the selected location" hidden></select>
+        </div>
+      </aside>
     </section>
   </template>
 
@@ -116,6 +139,7 @@
   <script src="agekey.js"></script>
   <script src="setup.js"></script>
   <script src="telemetry.js"></script>
+  <script src="routes.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

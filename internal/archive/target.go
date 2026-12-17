@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -73,6 +74,18 @@ type Options struct {
 // and password in the config win over the credentials file, so the setup
 // page can test a login before saving it.
 func NewTarget(c config.ArchiveConfig, o Options) (Target, error) {
+	// The operator pins this outside the editable dashboard configuration.
+	// An empty or malformed Environment= setting also fails closed.
+	peer, pinned := os.LookupEnv("GLOVEBOX_TAILSCALE_IP")
+	if pinned {
+		ip, err := netip.ParseAddr(peer)
+		if err != nil || !netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
+			return nil, errors.New("GLOVEBOX_TAILSCALE_IP must be the NAS Tailscale IPv4 address")
+		}
+		if c.Type != config.TypeSMB || c.SMB.Server != peer || c.CheckAddress != "" {
+			return nil, errors.New("VPN lock requires SMB to the pinned Tailscale IP with no custom reachability address")
+		}
+	}
 	if o.Start == nil {
 		o.Start = system.Start
 	}
@@ -80,6 +93,9 @@ func NewTarget(c config.ArchiveConfig, o Options) (Target, error) {
 	switch c.Type {
 	case config.TypeSMB:
 		s := c.SMB
+		if pinned && (s.Version == "2.1" || s.Version == "2.0.2") {
+			s.Version = "3.1.1" // dedicated relay shares require SMB encryption
+		}
 		user, password, domain := s.Username, s.Password, ""
 		if user == "" {
 			var err error
@@ -94,7 +110,7 @@ func NewTarget(c config.ArchiveConfig, o Options) (Target, error) {
 		t = &SMB{
 			Server: s.Server, Share: s.Share, Folder: s.Folder,
 			User: user, Password: password, Domain: domain,
-			Dialect: dialect, Parallel: s.Parallel,
+			Dialect: dialect, Parallel: s.Parallel, vpn: pinned,
 		}
 	case config.TypeNFS:
 		n := c.NFS

@@ -137,7 +137,7 @@ func run() error {
 		log.Info("restarting")
 		go system.Exec{Log: log}.Run(context.Background(), "systemctl", "--no-block", "restart", "glovebox.service")
 	}
-	updater := update.New("lubaxe/glovebox", version, system.Exec{Log: log}, api.Restart, log)
+	updater := update.New("Standardan/glovebox", version, system.Exec{Log: log}, api.Restart, log)
 	api.Update = updater
 	if installed {
 		go keepPackages(ctx, packages.New(system.Exec{Log: log}).Ensure, warnings, api.Restart, log, packageRetry)
@@ -145,6 +145,16 @@ func run() error {
 
 	wifiMgr := wifi.New(system.Exec{Log: log}, log)
 	wifiMgr.BootWriter = bootWriter
+	var phoneErr error
+	if cfg.System.SetupNetwork {
+		phoneErr = wifiMgr.ConfigurePhone(ctx)
+	}
+	if _, locked := os.LookupEnv("GLOVEBOX_TAILSCALE_IP"); locked && phoneErr == nil && !wifiMgr.PhoneEnabled() {
+		phoneErr = errors.New("VPN installation requires setup_network and a private hotspot key")
+	}
+	if phoneErr != nil {
+		log.Error("phone access disabled; check glovebox-phone.txt", "err", phoneErr)
+	}
 	if cfg.System.SetupNetwork {
 		wifiProvision := provision.New(system.Exec{Log: log}, log)
 		wifiProvision.BootWriter = bootWriter
@@ -212,14 +222,18 @@ func run() error {
 		handler.Set(api.Handler())
 	}
 
-	if cfg.System.SetupNetwork {
+	if cfg.System.SetupNetwork && phoneErr == nil {
 		wifiMgr.Portal = handler
 		go wifiMgr.Run(ctx)
 	}
 
+	var dashboard http.Handler = handler
+	if wifiMgr.PhoneEnabled() || phoneErr != nil {
+		dashboard = wifi.LocalOnly(handler)
+	}
 	srv := &http.Server{
 		Addr:              cfg.Web.Listen,
-		Handler:           handler,
+		Handler:           dashboard,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)

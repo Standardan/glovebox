@@ -70,10 +70,12 @@ type Manager struct {
 	InterfaceWait time.Duration
 	Now           func() time.Time
 
-	mu     sync.Mutex
-	apOn   bool
-	portal *http.Server
-	last   JoinResult
+	mu        sync.Mutex
+	apOn      bool
+	portal    *http.Server
+	last      JoinResult
+	phonePass string
+	profiles  sync.Mutex
 }
 
 // New returns a Manager for the running system.
@@ -181,17 +183,7 @@ func WriteClient(connFile, ssid, password string) error {
 
 // WriteClientFor stores the home network's connection bound to iface, readable only by root.
 func WriteClientFor(connFile, iface, ssid, password string) error {
-	if err := os.MkdirAll(filepath.Dir(connFile), 0o755); err != nil {
-		return err
-	}
-	tmp := connFile + ".tmp"
-	if err := os.WriteFile(tmp, []byte(ClientKeyfileFor(iface, ssid, password)), 0o600); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, connFile)
+	return writePrivate(connFile, []byte(ClientKeyfileFor(iface, ssid, password)))
 }
 
 // Network is a Wi-Fi network in range.
@@ -269,7 +261,10 @@ type Status struct {
 	// network stays on.
 	Joined bool `json:"joined"`
 	// SetupDone is whether the first-run wizard is finished or skipped.
-	SetupDone bool `json:"setup_done"`
+	SetupDone   bool `json:"setup_done"`
+	PhoneAccess bool `json:"phone_access"`
+	VPNLocked   bool `json:"vpn_locked,omitempty"`
+	TunnelUp    bool `json:"tunnel_up,omitempty"`
 	// LastJoin is the result of the last join from the setup page.
 	LastJoin *JoinResult `json:"last_join,omitempty"`
 }
@@ -285,7 +280,13 @@ type JoinResult struct {
 
 // Status reports the current Wi-Fi state.
 func (m *Manager) Status(ctx context.Context) Status {
-	st := Status{Joined: m.joined(), SetupDone: m.setupDone()}
+	st := Status{Joined: m.joined(), SetupDone: m.setupDone(), PhoneAccess: m.PhoneEnabled()}
+	if _, enabled := os.LookupEnv("GLOVEBOX_TAILSCALE_IP"); enabled {
+		st.VPNLocked = true
+		if iface, err := net.InterfaceByName("tailscale0"); err == nil {
+			st.TunnelUp = iface.Flags&net.FlagUp != 0
+		}
+	}
 	st.Hostname, _ = os.Hostname()
 	st.Connected, st.SSID, st.Address = m.client(ctx)
 	m.mu.Lock()
@@ -324,62 +325,22 @@ func (m *Manager) client(ctx context.Context) (connected bool, ssid, addr string
 	// the connection's name; the network's own name is more useful
 	if ssid != "" {
 		if out, err := m.Runner.Run(ctx, "nmcli", "-t", "-g", "802-11-wireless.ssid", "connection", "show", ssid); err == nil {
-			if name := strings.TrimSpace(string(out)); name != "" {
-				ssid = name
+			if name := strings.TrimRight(string(out), "\r\n"); name != "" {
+				ssid = strings.Join(splitTerse(name), ":")
 			}
 		}
 	}
 	return connected, ssid, addr
 }
 
-// Join connects to ssid and stores it as the home network. Over the setup
-// network, the phone may drop off for a moment while the radio changes
-// channel; the result is kept for Status.
-func (m *Manager) Join(ctx context.Context, ssid, password, country string) (res JoinResult) {
-	res = JoinResult{SSID: ssid}
-	defer func() {
-		res.At = m.Now()
-		m.mu.Lock()
-		m.last = res
-		m.mu.Unlock()
-	}()
-	fail := func(err error) JoinResult {
-		res.Error = err.Error()
-		return res
-	}
-	switch {
-	case ssid == "":
-		return fail(errors.New("pick a network"))
-	case password != "" && (len(password) < 8 || len(password) > 63):
-		return fail(errors.New("Wi-Fi passwords are 8 to 63 characters"))
-	}
+// Join keeps the original wizard API and never overwrites a different SSID.
+func (m *Manager) Join(ctx context.Context, ssid, password, country string) JoinResult {
 	if country != "" && m.SetCountry != nil {
 		if err := m.SetCountry(ctx, country); err != nil {
-			return fail(err)
+			return JoinResult{SSID: ssid, Error: err.Error(), At: m.Now()}
 		}
 	}
-	iface := m.clientInterface()
-	if err := WriteClientFor(m.connectionFile(ClientConnection), iface, ssid, password); err != nil {
-		return fail(err)
-	}
-	_, _ = m.Runner.Run(ctx, "nmcli", "connection", "reload")
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	if out, err := m.Runner.Run(ctx, "nmcli", "--wait", "45", "connection", "up", ClientConnection, "ifname", iface); err != nil {
-		msg := strings.TrimSpace(string(out))
-		if strings.Contains(msg, "Secrets were required") || strings.Contains(msg, "802-1x") {
-			msg = "the password was wrong"
-		}
-		if msg == "" {
-			msg = err.Error()
-		}
-		return fail(fmt.Errorf("couldn't join %s: %s", ssid, msg))
-	}
-	_, _, res.Address = m.client(ctx)
-	res.OK = true
-	m.markJoined()
-	m.Log.Info("joined Wi-Fi", "ssid", ssid, "address", res.Address)
-	return res
+	return m.Change(ctx, Change{Action: "join", SSID: ssid, Password: password})
 }
 
 // flags
@@ -432,6 +393,9 @@ func (m *Manager) FinishSetup() error {
 // been on Wi-Fi, and after that until the wizard is finished, for at most
 // Linger.
 func (m *Manager) wantAP() bool {
+	if m.PhoneEnabled() {
+		return true
+	}
 	at, joined := m.joinedAt()
 	if !joined {
 		return true
@@ -479,16 +443,28 @@ func (m *Manager) Run(ctx context.Context) {
 		m.Log.Warn("couldn't apply the setup request", "file", m.ResetFile, "err", err)
 	}
 	start := m.Now()
+	if m.PhoneEnabled() {
+		// A service restart can leave a previous (possibly open) AP alive.
+		_, _ = m.Runner.Run(ctx, "nmcli", "connection", "down", APConnection)
+	}
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	for {
 		if connected, _, _ := m.client(ctx); connected {
 			m.markJoined()
 		}
-		want := m.wantAP() && (m.joined() || m.Now().Sub(start) >= m.Grace)
+		want := m.wantAP() && (m.PhoneEnabled() || m.joined() || m.Now().Sub(start) >= m.Grace)
 		m.mu.Lock()
 		on := m.apOn
 		m.mu.Unlock()
+		if want && on && m.PhoneEnabled() {
+			// Some radios drop ap0 when the client changes channel.
+			state, err := m.Runner.Run(ctx, "nmcli", "-g", "GENERAL.STATE", "device", "show", APInterface)
+			if (err != nil || !strings.HasPrefix(string(state), "100")) && ctx.Err() == nil {
+				m.stopAP(ctx)
+				on = false
+			}
+		}
 		switch {
 		case want && !on:
 			if err := m.startAP(ctx); err != nil {
@@ -514,10 +490,14 @@ func (m *Manager) Run(ctx context.Context) {
 func (m *Manager) apSSID() string {
 	b, err := os.ReadFile(m.path("/sys/class/net/" + m.clientInterface() + "/address"))
 	mac := strings.ReplaceAll(strings.TrimSpace(string(b)), ":", "")
-	if err != nil || len(mac) < 4 {
-		return "Glovebox-setup"
+	name := "Glovebox-setup"
+	if err == nil && len(mac) >= 4 {
+		name = "Glovebox-" + strings.ToUpper(mac[len(mac)-4:])
 	}
-	return "Glovebox-" + strings.ToUpper(mac[len(mac)-4:])
+	if m.PhoneEnabled() {
+		name += "-Private"
+	}
+	return name
 }
 
 const apLinkRule = "[Match]\nOriginalName=" + APInterface + "\n\n[Link]\nName=" + APInterface + "\n"
@@ -547,20 +527,29 @@ func (m *Manager) startAP(ctx context.Context) error {
 	}
 	// both interfaces share the radio; don't let it doze while one is idle
 	_, _ = m.Runner.Run(ctx, "iw", "dev", iface, "set", "power_save", "off")
+	key := apKeyfile(m.apSSID())
+	dns := captiveDNS
+	if m.PhoneEnabled() {
+		key += "\n[wifi-security]\nkey-mgmt=wpa-psk\nproto=rsn;\npsk=" + Escape(m.phonePass) + "\n"
+		// Keep ordinary DNS working while forwarding to the connected network.
+		dns = "# Glovebox private access point\n"
+	}
 	for name, content := range map[string]string{
-		m.connectionFile(APConnection):                                     apKeyfile(m.apSSID()),
-		m.path("/etc/NetworkManager/dnsmasq-shared.d/glovebox-setup.conf"): captiveDNS,
+		m.connectionFile(APConnection):                                     key,
+		m.path("/etc/NetworkManager/dnsmasq-shared.d/glovebox-setup.conf"): dns,
 	} {
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+		if err := writePrivate(name, []byte(content)); err != nil {
 			return err
 		}
 	}
-	_, _ = m.Runner.Run(ctx, "nmcli", "connection", "reload")
 	upCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
+	if _, err := m.Runner.Run(upCtx, "nmcli", "connection", "load", m.connectionFile(APConnection)); err != nil {
+		return err
+	}
 	if _, err := m.Runner.Run(upCtx, "nmcli", "--wait", "30", "connection", "up", APConnection); err != nil {
 		return err
 	}
@@ -595,7 +584,11 @@ func (m *Manager) startPortal() error {
 	if err != nil {
 		return fmt.Errorf("serving the sign-in page: %w", err)
 	}
-	srv := &http.Server{Handler: Portal(m.Portal), ReadHeaderTimeout: 10 * time.Second}
+	handler := Portal(m.Portal)
+	if m.PhoneEnabled() {
+		handler = PrivatePortal(m.Portal)
+	}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	m.mu.Lock()
 	m.portal = srv
 	m.mu.Unlock()
