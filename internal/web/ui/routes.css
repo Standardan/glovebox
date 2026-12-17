@@ -80,7 +80,15 @@
   pointer-events: none;
 }
 #route-tiles img { position: absolute; width: 256px; height: 256px; max-width: none; }
-#route-credit { position: absolute; bottom: 0; right: 0; background: #fff; color: #153152; font-size: 12px; padding: 4px; }
+#route-credit { position: absolute; bottom: 0; right: 0; background: #fff; color: #153152; font-size: 11px; padding: 3px; text-align: right; }
+#route-credit a { color: inherit; white-space: nowrap; }
+#route-panel { container-type: inline-size; }
+@container (max-width: 396px) {
+  .route-tools strong { display: none; }
+  .route-tools { justify-content: space-between; gap: 3px; }
+  #route-panel .route-tools button { padding-inline: 5px; }
+}
+#route-snap[aria-pressed=true]::before { content: '✓ '; }
 @media (max-width: 1050px) {
   .route-open .controls { flex-wrap: wrap; }
   .route-open .scrub-wrap { order: 10; flex-basis: 100%; }

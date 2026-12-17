@@ -115,6 +115,7 @@
         <div class="route-tools">
           <strong>Drive route</strong>
           <button type="button" id="route-streets" aria-pressed="false" aria-label="Streets" disabled>Streets</button>
+          <button type="button" id="route-snap" aria-pressed="false" aria-label="Snap to roads" disabled>Snap</button>
           <button type="button" id="route-fit" aria-label="Fit whole route" disabled>Fit</button>
           <button type="button" id="route-out" aria-label="Zoom out" disabled>−</button>
           <button type="button" id="route-in" aria-label="Zoom in" disabled>+</button>
@@ -125,7 +126,9 @@
             <canvas id="route-track" tabindex="0" aria-label="Recorded positions. Drag to pan or tap the line to seek. Use the arrow keys to pan and Enter to seek at the center."></canvas>
             <span id="route-marker" hidden></span>
           </div>
-          <a id="route-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
+          <div id="route-credit" hidden>
+            <span id="route-source" hidden><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://openmaptiles.org" target="_blank" rel="noopener">© OpenMapTiles</a> · </span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+          </div>
         </div>
         <div class="route-foot">
           <span id="route-status" role="status"></span>
@@ -139,6 +142,8 @@
   <script src="agekey.js"></script>
   <script src="setup.js"></script>
   <script src="telemetry.js"></script>
+  <script src="road-vector.js"></script>
+  <script src="roads.js"></script>
   <script src="routes.js"></script>
   <script src="app.js"></script>
 </body>

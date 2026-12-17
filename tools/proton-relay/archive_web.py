@@ -19,7 +19,7 @@ from werkzeug.wrappers import Request, Response
 from relay import EVENT, RECENT, STAMP, Proton
 
 UI = Path(__file__).resolve().parents[2] / "internal/web/ui"
-STATIC = {"app.js", "routes.js", "telemetry.js", "style.css", "routes.css", "logo.svg"}
+STATIC = {"app.js", "routes.js", "road-vector.js", "roads.js", "telemetry.js", "style.css", "routes.css", "logo.svg"}
 KINDS = {"SavedClips": "saved", "SentryClips": "sentry"}
 MEDIA = "/media/archive/TeslaCam/"
 TELEMETRY = "/api/telemetry/archive/TeslaCam/"
@@ -153,6 +153,7 @@ class Website:
             "Referrer-Policy": "strict-origin-when-cross-origin",
             "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
                                        "img-src 'self' data: https://tile.openstreetmap.org; "
+                                       "connect-src 'self' https://tiles.openfreemap.org; "
                                        "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
         })
         return response

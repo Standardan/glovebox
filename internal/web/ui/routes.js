@@ -2,6 +2,12 @@
 
 window.GloveboxRoutes = (() => {
   const streetsKey = 'glovebox-route-streets-v1';
+  const snapKey = 'glovebox-route-snap-v1';
+  let snapChoice = null;
+  function rememberSnap(on) {
+    snapChoice = on ? 'on' : 'off';
+    try { localStorage.setItem(snapKey, snapChoice); } catch { /* Session only. */ }
+  }
   // Store only this site's preference. No location or route is saved here.
   let choice = null;
   function storedStreetsChoice() {
@@ -72,13 +78,93 @@ window.GloveboxRoutes = (() => {
     const toggle = view.querySelector('#viewer-route');
     const panel = get('panel'), canvas = get('track'), marker = get('marker');
     const visits = get('visits'), streets = get('streets'), status = get('status');
+    const snap = get('snap');
     const track = [], byClip = [];
     let controller, failures = 0, autoFit = true, online = false, drag;
     let width, height, cx, cy, zoom, scale, left, top, lastMarker, tileView;
+    let matching, snapMessage = '', snapped = false, scanned = false;
     const hint = () => {
       if (byClip.length < player.clips.length) return 'Reading GPS · ' + byClip.length + ' / ' + player.clips.length;
       if (failures) return 'GPS unavailable in some clips. Reopen to retry.';
+      if (snapMessage) return snapMessage;
       return track.length ? 'Tap the route to seek · Drag to pan' : 'No GPS recorded for this footage';
+    };
+
+    function redraw() {
+      lastMarker = undefined;
+      if (drag) drag.needsDraw = true;
+      else draw();
+    }
+
+    function rawGPS() {
+      matching?.abort();
+      matching = null;
+      snapped = false;
+      snapMessage = '';
+      get('source').hidden = true;
+      snap.setAttribute('aria-pressed', 'false');
+      snap.title = 'Match GPS to roads using OpenFreeMap';
+      for (const p of track) {
+        if (p.raw) {
+          [p.x, p.y] = p.raw;
+          delete p.raw;
+        }
+      }
+      visits.hidden = true;
+    }
+
+    async function matchRoads() {
+      if (!scanned || !online || !window.GloveboxRoads || track.length < 2 || matching || snapped) return;
+      try { snapChoice = localStorage.getItem(snapKey); } catch { /* Session only. */ }
+      if (snapChoice == null) {
+        rememberSnap(window.confirm('Snap future routes to roads on this site? Your browser will request road tiles from OpenFreeMap covering your drive. This reveals your IP and approximate route. Exact GPS points and timestamps stay in the viewer. Turn Snap off to see original GPS.'));
+      }
+      if (snapChoice !== 'on') return;
+      const task = matching = new AbortController();
+      snap.setAttribute('aria-pressed', 'true');
+      snap.title = 'Show original GPS and stop road matching';
+      status.textContent = 'Matching roads…';
+      try {
+        const result = await window.GloveboxRoads.match(track, task.signal, (n,total) => {
+          if (!task.signal.aborted) status.textContent = 'Matching roads · ' + n + ' / ' + total;
+        });
+        if (task.signal.aborted) return;
+        let count = 0;
+        for (const [i, point] of result.points.entries()) {
+          if (!point) continue;
+          // The marker, tap handler and line all share these points. Keep
+          // their clip offsets, gap flags and original GPS coordinates.
+          const p = track[i];
+          p.raw = [p.x, p.y];
+          p.x = point.x;
+          p.y = point.y;
+          count++;
+        }
+        get('source').hidden = !count;
+        snapMessage = count ? count + ' of ' + track.length + ' points matched · Tap to seek'
+          : result.partial ? 'Road data unavailable · Showing GPS' : 'No close road match · Showing GPS';
+      } catch {
+        if (task.signal.aborted) return;
+        snapMessage = 'Road data unavailable · Showing GPS';
+      }
+      matching = null;
+      snapped = true;
+      visits.hidden = true;
+      status.textContent = hint();
+      redraw();
+    }
+
+    snap.onclick = () => {
+      if (matching || snapped) {
+        rememberSnap(false);
+        rawGPS();
+        redraw();
+        status.textContent = 'Original GPS · Tap to seek';
+      } else {
+        snapChoice = null;
+        try { localStorage.removeItem(snapKey); } catch { /* Session only. */ }
+        matchRoads();
+      }
     };
 
     // Scan only on demand, one file at a time, using the player's camera
@@ -104,6 +190,7 @@ window.GloveboxRoutes = (() => {
     }
 
     async function scan(signal) {
+      scanned = false;
       status.textContent = hint();
       draw();
       while (byClip.length < player.clips.length) {
@@ -117,6 +204,9 @@ window.GloveboxRoutes = (() => {
           else draw();
         }
       }
+      scanned = true;
+      draw();
+      matchRoads();
     }
 
     function fit() {
@@ -167,6 +257,7 @@ window.GloveboxRoutes = (() => {
       canvas.height = height * density;
       get('fit').disabled = get('out').disabled = get('in').disabled = !track.length;
       streets.disabled = !online && !track.length;
+      snap.disabled = !online || !scanned || track.length < 2 || !window.GloveboxRoads;
       get('credit').hidden = !online || !track.length;
       if (!track.length) return;
       // Show streets immediately around the first fixes, then fit the full
@@ -273,6 +364,7 @@ window.GloveboxRoutes = (() => {
       streets.title = on ? 'Turn off street tiles and clear permission' : 'Load street names from OpenStreetMap';
       get('credit').hidden = !on || !track.length;
       if (!on) {
+        rawGPS();
         tileView = null;
         get('tiles').replaceChildren();
       }
@@ -281,6 +373,7 @@ window.GloveboxRoutes = (() => {
       setStreets(chooseStreets(!online));
       status.textContent = hint();
       draw();
+      if (online) matchRoads();
     };
 
     const observer = new ResizeObserver(draw);
